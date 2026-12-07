@@ -170,34 +170,70 @@ fn octoscode_target() -> Option<&'static str> {
     }
 }
 
-/// Download the octoscode release tarball with curl and unpack the binary into ~/.local/bin.
+fn archive_sha256(dir: &Path, asset: &str) -> Result<String, String> {
+    let (ok, out) = if which("sha256sum").is_some() {
+        capture(&["sha256sum", asset], Some(dir), 120)
+    } else if which("shasum").is_some() {
+        capture(&["shasum", "-a", "256", asset], Some(dir), 120)
+    } else {
+        return Err("verifying octoscode requires sha256sum or shasum".into());
+    };
+    if !ok {
+        return Err(format!(
+            "could not calculate SHA-256 for {asset}: {}",
+            out.trim()
+        ));
+    }
+    Ok(out)
+}
+
+fn verify_octoscode_archive(dir: &Path, asset: &str) -> Result<(), String> {
+    let sidecar = format!("{asset}.sha256");
+    let checksum = std::fs::read_to_string(dir.join(&sidecar)).map_err(|e| e.to_string())?;
+    // Release sidecars use the GNU checksum format: one digest and its exact filename.
+    let (digest, _) = checksum
+        .trim_end_matches(['\r', '\n'])
+        .split_once(' ')
+        .filter(|(digest, name)| {
+            digest.len() == 64
+                && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                && name.strip_prefix([' ', '*']) == Some(asset)
+        })
+        .ok_or_else(|| format!("invalid SHA-256 checksum in {sidecar}"))?;
+    let out = archive_sha256(dir, asset)?;
+    if !out
+        .split_whitespace()
+        .next()
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(digest))
+    {
+        return Err(format!("SHA-256 mismatch for {asset}"));
+    }
+    Ok(())
+}
+
+/// Verify the octoscode release tarball before unpacking the binary into ~/.local/bin.
 fn install_octoscode_from_release() -> Result<PathBuf, String> {
     let target = octoscode_target().ok_or("no octoscode release for this platform")?;
-    let url = format!(
-        "https://github.com/octos-org/octoscode/releases/latest/download/octoscode-{target}.tar.xz"
-    );
-    let tmp = std::env::temp_dir().join(format!("oh-my-octos-octoscode-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let archive = tmp.join("octoscode.tar.xz");
-    let (okd, out) = capture(
-        &["curl", "-fsSL", &url, "-o", archive.to_str().unwrap()],
-        None,
-        300,
-    );
-    if !okd {
-        return Err(format!("download failed: {}", out.trim()));
+    let asset = format!("octoscode-{target}.tar.xz");
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    for name in [&asset, &format!("{asset}.sha256")] {
+        let url = format!("https://github.com/octos-org/octoscode/releases/latest/download/{name}");
+        let (ok, out) = capture(&["curl", "-fsSL", &url, "-o", name], Some(tmp.path()), 300);
+        if !ok {
+            return Err(format!("download of {name} failed: {}", out.trim()));
+        }
     }
-    let (okx, out) = capture(
-        &[
-            "tar",
-            "-xJf",
-            archive.to_str().unwrap(),
-            "-C",
-            tmp.to_str().unwrap(),
-        ],
-        None,
-        120,
-    );
+    let bin_dir = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(".local")
+        .join("bin");
+    install_octoscode_archive(tmp.path(), &asset, &bin_dir)
+}
+
+fn install_octoscode_archive(dir: &Path, asset: &str, bin_dir: &Path) -> Result<PathBuf, String> {
+    verify_octoscode_archive(dir, asset)?;
+    let (okx, out) = capture(&["tar", "-xJf", asset], Some(dir), 120);
     if !okx {
         return Err(format!("unpack failed: {}", out.trim()));
     }
@@ -214,14 +250,9 @@ fn install_octoscode_from_release() -> Result<PathBuf, String> {
             }
         }
     }
-    walk(&tmp, &mut found);
+    walk(dir, &mut found);
     let src = found.ok_or("archive did not contain an `octoscode` binary")?;
-    let bin_dir = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".local")
-        .join("bin");
-    std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(bin_dir).map_err(|e| e.to_string())?;
     let dest = bin_dir.join("octoscode");
     std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -229,7 +260,6 @@ fn install_octoscode_from_release() -> Result<PathBuf, String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
     }
-    let _ = std::fs::remove_dir_all(&tmp);
     Ok(dest)
 }
 
@@ -521,4 +551,32 @@ pub fn run(o: &Options) -> i32 {
         );
     }
     0
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_verified_release_is_unpacked_and_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let asset = "octoscode-test.tar.xz";
+        let sidecar = "octoscode-test.tar.xz.sha256";
+        let unpacked = dir.join("octoscode");
+        let bin = dir.join("bin");
+        std::fs::write(&unpacked, "fixture").unwrap();
+        assert!(capture(&["tar", "-cJf", asset, "octoscode"], Some(dir), 30).0);
+        std::fs::remove_file(&unpacked).unwrap();
+
+        std::fs::write(dir.join(sidecar), format!("{} *{asset}\n", "0".repeat(64))).unwrap();
+        assert!(install_octoscode_archive(dir, asset, &bin).is_err());
+        assert!(!unpacked.exists() && !bin.exists());
+
+        let checksum = archive_sha256(dir, asset).unwrap();
+        std::fs::write(dir.join(sidecar), checksum).unwrap();
+        let installed = install_octoscode_archive(dir, asset, &bin).unwrap();
+        assert_eq!(std::fs::read(installed).unwrap(), b"fixture");
+    }
 }
