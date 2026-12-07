@@ -262,75 +262,63 @@ case!(remove_is_clean, |e| {
 });
 
 // 9/10/11 ------------------------------------------------------------ setup (guided install)
-fn setup_env<'a>(e: &'a Env, home: &'a Path) -> Vec<(&'a str, String)> {
+fn with_setup<R>(
+    e: &Env,
+    project: &Path,
+    extra: &[&str],
+    launch: impl FnOnce(&[&str], &[(&str, &str)]) -> R,
+) -> R {
+    std::fs::create_dir_all(project).unwrap();
     let path = format!(
         "{}:{}",
         e.octos.parent().unwrap().display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    vec![
-        ("PATH", path),
-        ("OCTOS_HOME", home.to_string_lossy().into_owned()),
-        ("OMO_SKIP_BINARY_INSTALL", "1".into()),
-    ]
+    let binary = bin();
+    let mut args = vec![
+        binary.to_str().unwrap(),
+        "setup",
+        "--source",
+        e.stage.to_str().unwrap(),
+        "--project",
+        project.to_str().unwrap(),
+        "--no-serve",
+    ];
+    args.extend_from_slice(extra);
+    let home = e.home.to_string_lossy();
+    let envs = [
+        ("PATH", path.as_str()),
+        ("OCTOS_HOME", home.as_ref()),
+        ("OMO_SKIP_BINARY_INSTALL", "1"),
+    ];
+    launch(&args, &envs)
+}
+
+fn run_setup(e: &Env, project: &Path, extra: &[&str]) -> Run {
+    let r = with_setup(e, project, extra, |args, envs| {
+        run(args, project, envs, &e.home)
+    });
+    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
+    r
 }
 
 case!(setup_guided_path_non_interactive, |e| {
     let p = e.work.join("t9-setup");
-    std::fs::create_dir_all(&p).unwrap();
-    let envs = setup_env(e, &e.home);
-    let envs_ref: Vec<(&str, &str)> = envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = run(
-        &[
-            bin().to_str().unwrap(),
-            "setup",
-            "--source",
-            e.stage.to_str().unwrap(),
-            "--project",
-            p.to_str().unwrap(),
-            "--no-serve",
-        ],
-        &p,
-        &envs_ref,
-        &e.home,
-    );
-    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
+    let r = run_setup(e, &p, &[]);
     assert!(p.join(".octos/skills/oh-my-octos/manifest.json").is_file());
     assert!(r.stdout.contains("credential resolves"), "{}", r.stdout);
 });
 
 case!(setup_with_packs, |e| {
     let p = e.work.join("t10-packs");
-    std::fs::create_dir_all(&p).unwrap();
-    let envs = setup_env(e, &e.home);
-    let envs_ref: Vec<(&str, &str)> = envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = run(
-        &[
-            bin().to_str().unwrap(),
-            "setup",
-            "--source",
-            e.stage.to_str().unwrap(),
-            "--project",
-            p.to_str().unwrap(),
-            "--with",
-            "slides,phonefarm",
-            "--no-serve",
-        ],
-        &p,
-        &envs_ref,
-        &e.home,
-    );
-    assert_eq!(r.code, Some(0), "{}{}", r.stdout, r.stderr);
-    assert!(
-        p.join(".octos/skills/mofa-slides/manifest.json").is_file(),
-        "mofa-slides missing\n{}",
-        r.stdout
-    );
-    assert!(
-        p.join(".octos/skills/phonefarm/SKILL.md").is_file(),
-        "phonefarm missing\n{}",
-        r.stdout
-    );
+    let r = run_setup(e, &p, &["--with", "slides,phonefarm"]);
+    for file in ["mofa-slides/manifest.json", "phonefarm/SKILL.md"] {
+        assert!(
+            p.join(".octos/skills").join(file).is_file(),
+            "{file} missing\n{}",
+            r.stdout
+        );
+    }
     assert!(
         r.stdout
             .contains("slides: octos skills install mofa-org/mofa-skills/mofa-slides")
@@ -339,24 +327,7 @@ case!(setup_with_packs, |e| {
 
 case!(setup_interactive_menu_in_a_pty, |e| {
     let p = e.work.join("t11-menu");
-    std::fs::create_dir_all(&p).unwrap();
-    let envs = setup_env(e, &e.home);
-    let envs_ref: Vec<(&str, &str)> = envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let mut pty = Pty::spawn(
-        &[
-            bin().to_str().unwrap(),
-            "setup",
-            "--source",
-            e.stage.to_str().unwrap(),
-            "--project",
-            p.to_str().unwrap(),
-            "--no-serve",
-        ],
-        &p,
-        &envs_ref,
-        40,
-        120,
-    );
+    let mut pty = with_setup(e, &p, &[], |args, envs| Pty::spawn(args, &p, envs, 40, 120));
     let mut answered = false;
     let done = pty.pump(Duration::from_secs(300), |screen, w| {
         if !answered && screen.contains("Enter numbers") && screen.trim_end().ends_with('>') {
