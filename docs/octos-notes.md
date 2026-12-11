@@ -35,3 +35,13 @@ Kept here so the next person does not have to re-read `octos-agent` to change a 
 - octoscode is a client only; with `--stdio-command "<octos> serve --stdio --solo --data-dir <dir>"` it runs the same server path the arc adapter and octoscode-web use, so skills installed with `octos skills --profile <id> install …` apply to all three.
 - Launching on a folder without `--session` shows an "Activate this folder?" menu that waits for Enter; `--session <id>` opens the session directly. `--prompt "<text>"` sends one startup turn as if typed. `--no-splash` skips the logo. Ctrl+Q quits.
 - The TUI does not print octos's log lines; evidence of hook activity is `<data dir>/logs/serve.<date>.log`.
+
+## octos-minimal (`oh-my-octos run`)
+
+- No skills, profiles, hooks configuration or config directory. The endpoint comes from flags and `OCTOS_*` / `OPENAI_*` / `ANTHROPIC_*` variables only.
+- `--system` replaces the built-in system prompt, which carries per-tool guidance; `--append-system` (from #4191) adds after it. `run` uses `--append-system` only.
+- `--ext check=COMMAND` (from #4191) runs `bash -c COMMAND` after each successful `write` or `edit`, with `{"tool_name", "arguments", "success", "cwd"}` on stdin; a non-zero exit with output is appended to the tool result as `[hook] COMMAND:\n...`. The same rule as a full-octos `after_tool_call` hook, so `hook edit-check` serves both. `--ext` splits its value on commas, so the command may not contain one.
+- Tool names are `bash`, `read`, `write`, `edit`; file arguments are under `path`.
+- System messages are kept as they are when the session is compacted, so context passed with `--append-system` survives compaction.
+- `--help` of a binary without #4191 does not mention `--append-system`; `run` and `setup` use that to tell an old build.
+- Release archives are `octos-minimal-<target>.tar.gz` with a `.sha256` sidecar in GNU format; inside is `octos-minimal-<target>/octos-kernel`. Targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-pc-windows-msvc`.

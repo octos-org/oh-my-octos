@@ -17,6 +17,9 @@ pub struct Options {
     pub with_given: bool,
     pub install_octoscode: bool,
     pub show_next: bool,
+    pub full: bool,
+    pub reinstall: bool,
+    pub octos_ref: String,
 }
 
 impl Options {
@@ -25,6 +28,7 @@ impl Options {
             source: "octos-org/oh-my-octos".into(),
             install_octoscode: true,
             show_next: true,
+            octos_ref: "main".into(),
             ..Default::default()
         };
         let mut i = 0;
@@ -51,26 +55,42 @@ impl Options {
                 }
                 "--no-octoscode" => o.install_octoscode = false,
                 "--no-serve" => o.show_next = false,
+                "--full" => o.full = true,
+                "--reinstall" => o.reinstall = true,
+                "--octos-ref" => o.octos_ref = val()?,
                 "-h" | "--help" => return Err(USAGE.to_string()),
                 other => return Err(format!("unknown argument: {other}\n{USAGE}")),
             }
             i += 1;
         }
+        // Options that only the full octos has select it.
+        o.full |= o.profile.is_some() || o.project.is_some() || o.with_given;
         Ok(o)
     }
 }
 
-pub const USAGE: &str = "usage: oh-my-octos setup [--profile <id>] [--project <dir>] [--source <skill source>]
+pub const USAGE: &str = "usage: oh-my-octos setup [--reinstall] [--octos-ref <branch or tag>]
+       oh-my-octos setup --full [--profile <id>] [--project <dir>] [--source <skill source>]
                         [--with slides,mofa,phonefarm] [--no-octoscode] [--no-serve]
 
-Optional packs (each is one `octos skills install` command; nothing is bundled):
+Default: install octos-minimal, one executable in ~/.local/bin (an existing one
+is used as it is), then check the model endpoint variables. Use it through
+`oh-my-octos run`. --reinstall replaces it; --octos-ref builds that branch or
+tag of octos from source.
+
+--full: the full octos with this package as a skill, as before: octos binary,
+config, provider sign-in, the skill, optional packs, octoscode, octos doctor.
+--profile, --project and --with imply --full.
+
+Optional packs (full octos only; each is one `octos skills install` command):
   slides     PPT decks via mofa-slides            (~11 MB; needs GEMINI_API_KEY and the `mofa` CLI)
   mofa       the whole mofa suite, 20 skills      (~540 MB, a few minutes)
   phonefarm  Android / OpenHarmony device automation
 In a terminal the command asks which packs you want; with --with, or without a terminal, it does not ask.
 
 Environment:
-  OMO_SKIP_BINARY_INSTALL=1   do not try to install octos or octoscode when they are missing";
+  OMO_SKIP_BINARY_INSTALL=1   --full: do not try to install octos or octoscode when they are missing
+  OMO_OCTOS_REPO=<git url>    the octos repository to build octos-minimal from";
 
 pub struct Pack {
     pub name: &'static str,
@@ -96,16 +116,16 @@ pub const PACKS: &[Pack] = &[
     },
 ];
 
-fn step(s: &str) {
+pub(crate) fn step(s: &str) {
     println!("\n==> {s}");
 }
-fn ok(s: &str) {
+pub(crate) fn ok(s: &str) {
     println!("    ok: {s}");
 }
-fn note(s: &str) {
+pub(crate) fn note(s: &str) {
     println!("    note: {s}");
 }
-fn fail(s: &str) -> i32 {
+pub(crate) fn fail(s: &str) -> i32 {
     eprintln!("    FAILED: {s}");
     1
 }
@@ -125,7 +145,7 @@ fn interactive(argv: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-fn capture(argv: &[&str], cwd: Option<&Path>, timeout_s: u64) -> (bool, String) {
+pub(crate) fn capture(argv: &[&str], cwd: Option<&Path>, timeout_s: u64) -> (bool, String) {
     match run_with_timeout(argv, cwd, None, Duration::from_secs(timeout_s)) {
         Ok(r) => (r.status == Some(0), format!("{}{}", r.stdout, r.stderr)),
         Err(e) => (false, e.to_string()),
@@ -170,13 +190,13 @@ fn octoscode_target() -> Option<&'static str> {
     }
 }
 
-fn archive_sha256(dir: &Path, asset: &str) -> Result<String, String> {
+pub(crate) fn archive_sha256(dir: &Path, asset: &str) -> Result<String, String> {
     let (ok, out) = if which("sha256sum").is_some() {
         capture(&["sha256sum", asset], Some(dir), 120)
     } else if which("shasum").is_some() {
         capture(&["shasum", "-a", "256", asset], Some(dir), 120)
     } else {
-        return Err("verifying octoscode requires sha256sum or shasum".into());
+        return Err("verifying a download requires sha256sum or shasum".into());
     };
     if !ok {
         return Err(format!(
@@ -187,7 +207,7 @@ fn archive_sha256(dir: &Path, asset: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn verify_octoscode_archive(dir: &Path, asset: &str) -> Result<(), String> {
+pub(crate) fn verify_archive(dir: &Path, asset: &str) -> Result<(), String> {
     let sidecar = format!("{asset}.sha256");
     let checksum = std::fs::read_to_string(dir.join(&sidecar)).map_err(|e| e.to_string())?;
     // Release sidecars use the GNU checksum format: one digest and its exact filename.
@@ -232,7 +252,7 @@ fn install_octoscode_from_release() -> Result<PathBuf, String> {
 }
 
 fn install_octoscode_archive(dir: &Path, asset: &str, bin_dir: &Path) -> Result<PathBuf, String> {
-    verify_octoscode_archive(dir, asset)?;
+    verify_archive(dir, asset)?;
     let (okx, out) = capture(&["tar", "-xJf", asset], Some(dir), 120);
     if !okx {
         return Err(format!("unpack failed: {}", out.trim()));
@@ -264,6 +284,12 @@ fn install_octoscode_archive(dir: &Path, asset: &str, bin_dir: &Path) -> Result<
 }
 
 pub fn run(o: &Options) -> i32 {
+    if !o.full {
+        return crate::minimal::run(&crate::minimal::Options {
+            reinstall: o.reinstall,
+            octos_ref: o.octos_ref.clone(),
+        });
+    }
     // 1. octos binary --------------------------------------------------------
     step("octos binary");
     if which("octos").is_none() {

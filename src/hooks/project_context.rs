@@ -22,11 +22,19 @@ pub fn workspace(payload: &Value) -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-pub fn instructions(root: &Path) -> Option<(String, String)> {
-    if root.join(".octos").join("AGENTS.md").is_file() {
+/// The project's instruction file. Full octos loads `.octos/AGENTS.md` itself,
+/// so the hook leaves it out; `octos-minimal` loads nothing, so `oh-my-octos
+/// run` asks for it first.
+pub fn instructions(root: &Path, with_octos_dir: bool) -> Option<(String, String)> {
+    if !with_octos_dir && root.join(".octos").join("AGENTS.md").is_file() {
         return None;
     }
-    for name in ["AGENTS.md", "CLAUDE.md"] {
+    let names: &[&str] = if with_octos_dir {
+        &[".octos/AGENTS.md", "AGENTS.md", "CLAUDE.md"]
+    } else {
+        &["AGENTS.md", "CLAUDE.md"]
+    };
+    for &name in names {
         let p = root.join(name);
         if !p.is_file() {
             continue;
@@ -108,9 +116,9 @@ pub fn git_line(root: &Path) -> Option<String> {
     })
 }
 
-pub fn render(root: &Path) -> String {
+pub fn render(root: &Path, with_octos_dir: bool) -> String {
     let mut parts = vec![];
-    if let Some((name, text)) = instructions(root) {
+    if let Some((name, text)) = instructions(root, with_octos_dir) {
         parts.push(format!(
             "Project instructions from {name} (repo root):\n{text}"
         ));
@@ -127,7 +135,7 @@ pub fn render(root: &Path) -> String {
 
 pub fn run(payload: &Value) -> i32 {
     let root = workspace(payload);
-    let out = render(&root);
+    let out = render(&root, false);
     if !out.is_empty() {
         print!("{out}");
     }

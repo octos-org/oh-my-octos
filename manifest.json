@@ -1,6 +1,6 @@
 {
   "name": "oh-my-octos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "octos-org",
   "description": "Curated defaults for Octos as a coding agent: work discipline prompt, deterministic edit checks, project-instruction injection, session budget guard. One Rust binary, no scripts.",
   "timeout_secs": 30,
@@ -8,13 +8,13 @@
   "tools": [],
   "binaries": {
     "darwin-aarch64": {
-      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.2.0/oh-my-octos-darwin-aarch64.tar.gz"
+      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.3.0/oh-my-octos-darwin-aarch64.tar.gz"
     },
     "linux-x86_64": {
-      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.2.0/oh-my-octos-linux-x86_64.tar.gz"
+      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.3.0/oh-my-octos-linux-x86_64.tar.gz"
     },
     "linux-aarch64": {
-      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.2.0/oh-my-octos-linux-aarch64.tar.gz"
+      "url": "https://github.com/octos-org/oh-my-octos/releases/download/v0.3.0/oh-my-octos-linux-aarch64.tar.gz"
     }
   },
   "discovery": {

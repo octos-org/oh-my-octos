@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "oh-my-octos"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "portable-pty",
  "serde",

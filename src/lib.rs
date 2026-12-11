@@ -2,5 +2,7 @@
 //! the integration tests and the benchmark can reuse the pieces.
 
 pub mod hooks;
+pub mod minimal;
+pub mod run;
 pub mod setup;
 pub mod util;

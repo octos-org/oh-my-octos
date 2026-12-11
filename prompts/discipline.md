@@ -11,5 +11,3 @@ These rules apply to every task. Hooks enforce the ones that can be checked mech
 7. Text used for matching must be unique. When a test, selector, or search matches by text, make sure that text occurs exactly once in its scope.
 8. Ask a question only when the answer changes the work. Otherwise choose the conventional option and state the assumption.
 9. Stop when the task is complete. No padding, no offers, no unrelated advice.
-
-A session budget guard may deny further model calls once session spend passes its limit. If a call is denied, summarize the current state for the user and stop.

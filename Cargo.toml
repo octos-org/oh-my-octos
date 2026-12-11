@@ -1,8 +1,8 @@
 [package]
 name = "oh-my-octos"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "Curated defaults for Octos as a coding agent: discipline prompt, deterministic hooks, guided setup. One skill, one binary."
+description = "Curated defaults for Octos as a coding agent, on octos-minimal or the full octos: discipline prompt, project instructions, deterministic edit checks. One binary."
 license = "Apache-2.0"
 repository = "https://github.com/octos-org/oh-my-octos"
 rust-version = "1.85"
