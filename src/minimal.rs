@@ -68,6 +68,10 @@ fn from_release(target: &str, bin_dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// Export the minimal workspace from a shallow clone of `git_ref` and build it.
+fn octos_repo() -> String {
+    std::env::var("OMO_OCTOS_REPO").unwrap_or_else(|_| OCTOS_REPO.into())
+}
+
 fn from_source(git_ref: &str, bin_dir: &Path) -> Result<PathBuf, String> {
     for tool in ["git", "python3", "cargo"] {
         if which(tool).is_none() {
@@ -75,7 +79,7 @@ fn from_source(git_ref: &str, bin_dir: &Path) -> Result<PathBuf, String> {
         }
     }
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let repo = std::env::var("OMO_OCTOS_REPO").unwrap_or_else(|_| OCTOS_REPO.into());
+    let repo = octos_repo();
     let clone = tmp.path().join("octos");
     let src = tmp.path().join("minimal-src");
     let (cloned, out) = capture(
@@ -158,20 +162,24 @@ pub fn run(o: &Options) -> i32 {
                 ));
             }
             let bin_dir = local_bin();
+            // A release archive only for the default ref; a given ref is built.
             let release = match release_target() {
-                Some(target) if o.octos_ref == "main" => from_release(target, &bin_dir),
-                Some(_) => Err(format!("--octos-ref {} is built from source", o.octos_ref)),
-                None => Err("no release archive for this platform".into()),
+                Some(target) if o.octos_ref == "main" => Some(from_release(target, &bin_dir)),
+                _ => None,
             };
             let installed = match release {
-                Ok(dest) if supports_hooks(&[dest.to_string_lossy().into_owned()]) => Ok(dest),
+                Some(Ok(dest)) if supports_hooks(&[dest.to_string_lossy().into_owned()]) => {
+                    Ok(dest)
+                }
                 other => {
                     match other {
-                        Ok(_) => note("the release archive predates --append-system"),
-                        Err(e) => note(&e),
+                        Some(Ok(_)) => note("the release archive predates --append-system"),
+                        Some(Err(e)) => note(&e),
+                        None => {}
                     }
                     println!(
-                        "    building octos-minimal from {OCTOS_REPO} ({})",
+                        "    building octos-minimal from {} ({})",
+                        octos_repo(),
                         o.octos_ref
                     );
                     from_source(&o.octos_ref, &bin_dir)
