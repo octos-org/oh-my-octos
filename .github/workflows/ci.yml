@@ -17,11 +17,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v4.4.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: python3 -c "import json; json.load(open('manifest.json'))"
@@ -40,14 +41,16 @@ jobs:
       OCTOS_VERSION: v2.0.3-rc.10
       OCTOSCODE_VERSION: v0.3.0-rc.9
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
       - name: skip without a key
         id: key
         run: |
           if [ -n "${{ secrets.DEEPSEEK_API_KEY }}" ]; then echo "present=1" >> "$GITHUB_OUTPUT"; else echo "present=0" >> "$GITHUB_OUTPUT"; echo "no DEEPSEEK_API_KEY secret; e2e skipped"; fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         if: steps.key.outputs.present == '1'
-      - uses: Swatinem/rust-cache@v2
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2.9.3
         if: steps.key.outputs.present == '1'
       - name: fetch octos and octoscode
         if: steps.key.outputs.present == '1'
